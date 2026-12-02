@@ -100,7 +100,7 @@ export default function AdminPage() {
           </div>
           <div className="flex items-center gap-2">
             <a href="/" className="btn-ghost text-[10px] py-1.5 px-3">← Сайт</a>
-            <button onClick={() => { clearAuth(); window.location.href = '/admin' }}
+            <button onClick={async () => { await adminApi.logout(); clearAuth(); window.location.href = '/admin' }}
               className="btn-ghost text-[10px] py-1.5 px-3 flex items-center gap-1">
               <LogOut className="w-3.5 h-3.5"/> Выйти
             </button>
@@ -153,8 +153,24 @@ function ReservationsTab() {
   const handleToggle = async (timeSlotId: number, date: string) => {
     try {
       const res = await adminApi.toggleSlot(timeSlotId, date)
-      toast.success(res.data.data ? '🔴 Слот занят' : '🟢 Слот свободен')
-      await load()
+      const nowReserved = res.data.data
+      toast.success(nowReserved ? '🔴 Слот занят' : '🟢 Слот свободен')
+
+      // Optimistic in-place update: just flip the slot status in current grid state
+      setGrid(prev => {
+        if (!prev) return prev
+        return {
+          ...prev,
+          rooms: prev.rooms.map(room => ({
+            ...room,
+            slots: room.slots.map(slot =>
+              slot.timeSlotId === timeSlotId && slot.slotDate === date
+                ? { ...slot, status: nowReserved ? 'RESERVED' as const : 'AVAILABLE' as const }
+                : slot
+            ),
+          })),
+        }
+      })
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Ошибка')
     }
@@ -303,6 +319,7 @@ function SettingsTab() {
   // Quest settings
   const [qWaNumber, setQWaNumber] = useState('')
   const [qYtUrl, setQYtUrl]       = useState('')
+  const [qYtUrl2, setQYtUrl2]     = useState('')
   const [qYtUrl3, setQYtUrl3]     = useState('')
   const [qHeroBg, setQHeroBg]     = useState('')
 
@@ -319,9 +336,17 @@ function SettingsTab() {
       setHeroBg(d.hero_bg || '')
       setQWaNumber(d.quest_whatsapp_number || '')
       setQYtUrl(d.quest_youtube_url || '')
+      setQYtUrl2(d.quest_youtube_url_2 || '')
       setQYtUrl3(d.quest_youtube_url_3 || '')
       setQHeroBg(d.quest_hero_bg || '')
-    }).catch(() => toast.error('Ошибка загрузки'))
+    }).catch((err: any) => {
+      if (err.response?.status === 401) {
+        useAdminStore.getState().clearAuth()
+        toast.error('Сессия истекла. Войдите заново.')
+      } else {
+        toast.error('Ошибка загрузки: ' + (err.response?.data?.message || err.message))
+      }
+    })
     .finally(() => setLoading(false))
   }, [])
 
@@ -330,10 +355,17 @@ function SettingsTab() {
     try {
       await adminApi.updateSettings({
         whatsapp_number: waNumber, youtube_url: youtubeUrl, youtube_url_2: youtubeUrl2, youtube_url_3: youtubeUrl3, hero_bg: heroBg,
-        quest_whatsapp_number: qWaNumber, quest_youtube_url: qYtUrl, quest_youtube_url_3: qYtUrl3, quest_hero_bg: qHeroBg,
+        quest_whatsapp_number: qWaNumber, quest_youtube_url: qYtUrl, quest_youtube_url_2: qYtUrl2, quest_youtube_url_3: qYtUrl3, quest_hero_bg: qHeroBg,
       })
       toast.success('Настройки сохранены')
-    } catch { toast.error('Ошибка сохранения') }
+    } catch (err: any) { 
+      if (err.response?.status === 401) {
+        useAdminStore.getState().clearAuth()
+        toast.error('Сессия истекла. Войдите заново.')
+      } else {
+        toast.error('Ошибка сохранения: ' + (err.response?.data?.message || err.message))
+      }
+    }
     finally { setSaving(false) }
   }
 
@@ -392,7 +424,7 @@ function SettingsTab() {
               value={youtubeUrl2}
               onChange={e => setYtUrl2(e.target.value)}/>
             <p className="font-mono text-[9px] text-bone-dark/40 mt-1 tracking-wider">
-              Второй трейлер отображается под первым. Оставьте пустым, если не нужен.
+              Второй трейлер отображается отдельным блоком после уровней. Оставьте пустым, если не нужен.
             </p>
           </div>
         )}
@@ -407,6 +439,20 @@ function SettingsTab() {
               onChange={e => setYtUrl3(e.target.value)}/>
             <p className="font-mono text-[9px] text-bone-dark/40 mt-1 tracking-wider">
               Вертикальный трейлер 9:16. Отображается между первым трейлером и кнопками навигации. Оставьте пустым, если не нужен.
+            </p>
+          </div>
+        )}
+
+        {!isCinema && (
+          <div>
+            <label className="font-mono text-[10px] text-red-800 tracking-widest block mb-2">
+              ССЫЛКА НА ТРЕЙЛЕР 2 (YouTube)
+            </label>
+            <input className="horror-input w-full" placeholder="https://youtu.be/..."
+              value={qYtUrl2}
+              onChange={e => setQYtUrl2(e.target.value)}/>
+            <p className="font-mono text-[9px] text-bone-dark/40 mt-1 tracking-wider">
+              Второй трейлер отображается отдельным блоком после уровней. Оставьте пустым, если не нужен.
             </p>
           </div>
         )}
@@ -435,12 +481,13 @@ function SettingsTab() {
               onChange={e => isCinema ? setHeroBg(e.target.value) : setQHeroBg(e.target.value)}/>
             {(() => { const bg = isCinema ? heroBg : qHeroBg; return bg && bg.startsWith('http') && (
               <div className="relative border border-red-900/30 rounded-lg overflow-hidden bg-black h-32">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={bg} alt="preview" className="w-full h-full object-cover"/>
               </div>
             )})()}
           </div>
           <div className="font-mono text-[9px] text-bone-dark/40 mt-2 tracking-wider space-y-0.5">
-            <p>• Цифра (1–9) → использует фото /backgrounds/1.jpg ... /backgrounds/9.jpg</p>
+            <p>• Цифра (1–9) → использует фото /backgrounds/1.webp ... /backgrounds/9.webp</p>
             <p>• YouTube ссылка → автоматически берёт превью видео как фон</p>
             <p>• Прямая ссылка на фото → используется как есть</p>
             <p>• Пусто → стандартный тёмный фон</p>

@@ -174,7 +174,7 @@ export async function getAllReviews(venue: string = 'CINEMA'): Promise<Review[]>
 
   return reviews.map((r: any) => ({
     id: Number(r.id),
-    name: r.name || undefined,
+    name: r.name,
     stars: r.stars,
     body: r.body,
     venue: r.venue,
@@ -193,7 +193,7 @@ export async function createReview(req: {
 
   const newReview = {
     id: Date.now(),
-    name: req.name || null,
+    name: req.name || undefined,
     stars: req.stars,
     body: req.body,
     venue,
@@ -205,7 +205,7 @@ export async function createReview(req: {
 
   return {
     id: Number(newReview.id),
-    name: newReview.name || undefined,
+    name: newReview.name,
     stars: newReview.stars,
     body: newReview.body,
     venue: newReview.venue,
